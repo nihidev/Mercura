@@ -388,6 +388,79 @@ async def test_worker_max_attempts_archives_without_gemini():
 
 
 @pytest.mark.asyncio
+async def test_worker_vt_heartbeat_during_long_extraction():
+    """Long extraction should extend pgmq VT multiple times via heartbeat."""
+    import asyncio
+
+    from schemas import ExtractedFields
+    from worker.processor import process_message
+
+    doc_id = uuid4()
+    doc = _doc_row(id=doc_id, status="processing")
+    conn = _fake_conn()
+    pool = _FakePool(conn)
+    message = {
+        "msg_id": 99,
+        "read_ct": 1,
+        "message": {"document_id": str(doc_id)},
+    }
+    set_vt = AsyncMock()
+
+    async def slow_extract(*_args, **_kwargs):
+        await asyncio.sleep(0.35)
+        return (
+            ExtractedFields(project_id="P", project_name="N"),
+            {"path": "agentic", "final": {}, "trace": []},
+            None,
+        )
+
+    with (
+        patch(
+            "worker.processor.documents_repo.get_status",
+            new_callable=AsyncMock,
+            return_value=DocumentStatus.pending,
+        ),
+        patch(
+            "worker.processor.documents_repo.mark_processing",
+            new_callable=AsyncMock,
+            return_value=doc,
+        ),
+        patch(
+            "worker.processor.documents_repo.mark_completed",
+            new_callable=AsyncMock,
+        ) as mark_completed,
+        patch(
+            "worker.processor.documents_repo.update_progress",
+            new_callable=AsyncMock,
+        ),
+        patch("worker.processor.queue_service.delete", new_callable=AsyncMock),
+        patch("worker.processor.queue_service.set_vt", new=set_vt),
+        patch(
+            "worker.processor.storage_service.download_file_to_path",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "worker.processor.extraction_service.extract_from_pdf",
+            new_callable=AsyncMock,
+            side_effect=slow_extract,
+        ),
+        patch("worker.processor.get_settings") as settings,
+    ):
+        settings.return_value = MagicMock(
+            worker_max_attempts=3,
+            worker_heartbeat_interval_seconds=0.1,
+            worker_visibility_timeout_seconds=120,
+        )
+        await process_message(pool, message)
+
+    mark_completed.assert_awaited_once()
+    assert set_vt.await_count >= 2
+    for call in set_vt.await_args_list:
+        assert call.args[1] == 99
+        assert call.args[2] == 120
+
+
+@pytest.mark.asyncio
 async def test_sse_backpressure_signals_reconnect():
     broadcaster = EventBroadcaster()
     queue = broadcaster.subscribe()

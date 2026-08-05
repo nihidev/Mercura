@@ -48,6 +48,18 @@ class DocumentOut(BaseModel):
     progress_stage: str | None = None
     progress_message: str | None = None
     progress_meta: dict[str, Any] | None = None
+    extraction_confidence: str | None = None
+
+
+class PipelineStatsOut(BaseModel):
+    total: int
+    pending: int
+    processing: int
+    completed: int
+    error: int
+    success_rate: float | None = None
+    avg_processing_ms: float | None = None
+    by_path: dict[str, int]
 
 
 class DocumentDetailOut(DocumentOut):

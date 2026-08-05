@@ -43,8 +43,43 @@ def _sanitize_filename(name: str) -> str:
     return cleaned[:200]
 
 
+def _maybe_json_object(value: object) -> object:
+    """Postgres/asyncpg may return JSON/JSONB columns as already-decoded dicts or as strings."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text or text[0] not in "{[":
+        return value
+    try:
+        import json
+
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return value
+
+
+def _extraction_confidence(row: dict) -> str | None:
+    existing = row.get("extraction_confidence")
+    if isinstance(existing, str) and existing.strip():
+        return existing.strip().lower()
+    raw = _maybe_json_object(row.get("raw_gemini_output"))
+    if isinstance(raw, dict):
+        final = raw.get("final")
+        if isinstance(final, dict):
+            conf = final.get("confidence")
+            if isinstance(conf, str) and conf.strip():
+                return conf.strip().lower()
+    return None
+
+
 def _to_document_out(row: dict) -> DocumentOut:
-    return DocumentOut.model_validate(row)
+    payload = dict(row)
+    if "progress_meta" in payload:
+        payload["progress_meta"] = _maybe_json_object(payload.get("progress_meta"))
+    if "raw_gemini_output" in payload:
+        payload["raw_gemini_output"] = _maybe_json_object(payload.get("raw_gemini_output"))
+    payload["extraction_confidence"] = _extraction_confidence(payload)
+    return DocumentOut.model_validate(payload)
 
 
 @router.post("", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -140,10 +175,14 @@ async def get_document(document_id: UUID) -> DocumentDetailOut:
         if not row:
             raise HTTPException(status_code=404, detail="Document not found")
         comment_rows = await comments_repo.list_comments(conn, document_id)
-    detail = DocumentDetailOut.model_validate(
-        {**row, "comments": [CommentOut.model_validate(c) for c in comment_rows]}
-    )
-    return detail
+    payload = dict(row)
+    if "progress_meta" in payload:
+        payload["progress_meta"] = _maybe_json_object(payload.get("progress_meta"))
+    if "raw_gemini_output" in payload:
+        payload["raw_gemini_output"] = _maybe_json_object(payload.get("raw_gemini_output"))
+    payload["extraction_confidence"] = _extraction_confidence(payload)
+    payload["comments"] = [CommentOut.model_validate(c) for c in comment_rows]
+    return DocumentDetailOut.model_validate(payload)
 
 
 @router.patch("/{document_id}", response_model=DocumentOut)

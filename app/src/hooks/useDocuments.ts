@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   addComment,
   getDocument,
+  getPipelineStats,
   listDocuments,
   retryDocument,
   updateDocument,
   uploadDocuments,
 } from '../lib/apiClient'
-import type { DocumentUpdate } from '../lib/types'
+import type { Document, DocumentDetail, DocumentUpdate } from '../lib/types'
 
 export function useDocuments() {
   return useQuery({
@@ -16,11 +17,33 @@ export function useDocuments() {
   })
 }
 
-export function useDocument(id: string | null) {
+export function usePipelineStats() {
   return useQuery({
-    queryKey: ['documents', id],
+    queryKey: ['stats'],
+    queryFn: getPipelineStats,
+    staleTime: 5_000,
+  })
+}
+
+export function useDocument(id: string | null) {
+  const qc = useQueryClient()
+  return useQuery({
+    // Separate key from ['documents'] so list invalidation does not cancel detail fetches.
+    queryKey: ['document', id],
     queryFn: () => getDocument(id!),
     enabled: Boolean(id),
+    placeholderData: () => {
+      if (!id) return undefined
+      const list = qc.getQueryData<Document[]>(['documents'])
+      const row = list?.find((d) => d.id === id)
+      if (!row) return undefined
+      return {
+        ...row,
+        storage_bucket: '',
+        storage_path: '',
+        comments: [],
+      } satisfies DocumentDetail
+    },
   })
 }
 
@@ -35,7 +58,8 @@ export function useUploadDocuments() {
       onProgress?: (loaded: number, total: number) => void
     }) => uploadDocuments(files, onProgress),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['documents'] })
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
+      void qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }
@@ -45,8 +69,9 @@ export function useUpdateDocument(id: string) {
   return useMutation({
     mutationFn: (patch: DocumentUpdate) => updateDocument(id, patch),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['documents'] })
-      void qc.invalidateQueries({ queryKey: ['documents', id] })
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
+      void qc.invalidateQueries({ queryKey: ['document', id] })
+      void qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }
@@ -56,7 +81,7 @@ export function useAddComment(id: string) {
   return useMutation({
     mutationFn: (body: string) => addComment(id, body),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['documents', id] })
+      void qc.invalidateQueries({ queryKey: ['document', id] })
     },
   })
 }
@@ -66,8 +91,9 @@ export function useRetryDocument() {
   return useMutation({
     mutationFn: (id: string) => retryDocument(id),
     onSuccess: (_data, id) => {
-      void qc.invalidateQueries({ queryKey: ['documents'] })
-      void qc.invalidateQueries({ queryKey: ['documents', id] })
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
+      void qc.invalidateQueries({ queryKey: ['document', id] })
+      void qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }

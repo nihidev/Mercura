@@ -12,17 +12,18 @@ from openai import OpenAI
 
 from config import get_settings
 from schemas import ExtractedFields
+from services.extraction_rules import FIELD_RULES, normalize_extracted_fields
 from services.progress import ProgressCallback, band_percent, default_message
 
 logger = logging.getLogger(__name__)
 
-EXTRACTION_PROMPT = """Extract project metadata from this construction specification PDF.
+EXTRACTION_PROMPT = f"""Extract project metadata from this construction specification PDF.
 
 Return JSON with exactly these fields:
 - project_id: the project ID / number if present, else null
 - project_name: the project name / title if present, else null
 
-If a field cannot be found, use null. Do not invent values.
+{FIELD_RULES}
 """
 
 EXTRACTED_SCHEMA: dict[str, Any] = {
@@ -74,6 +75,7 @@ def _extract_sync(
             )
         response = client.responses.create(
             model=settings.openai_model,
+            temperature=0,
             input=[
                 {
                     "role": "user",
@@ -108,9 +110,11 @@ def _extract_sync(
         except json.JSONDecodeError as exc:
             raise OpenAIExtractionError("OpenAI returned non-JSON output") from exc
 
-        fields = ExtractedFields.model_validate(raw_obj)
+        fields = normalize_extracted_fields(ExtractedFields.model_validate(raw_obj))
         raw_obj = {
             **raw_obj,
+            "project_id": fields.project_id,
+            "project_name": fields.project_name,
             "_provider": "openai",
             "_model": settings.openai_model,
         }

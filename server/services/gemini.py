@@ -15,6 +15,7 @@ from pypdf import PdfReader
 
 from config import get_settings
 from schemas import ExtractedFields
+from services.extraction_rules import FIELD_RULES, normalize_extracted_fields
 from services.progress import (
     ProgressCallback,
     band_percent,
@@ -42,23 +43,24 @@ def _emit(
         meta,
     )
 
-AGENT_PROMPT = """You extract Project ID and Project Name from a construction specification PDF.
+AGENT_PROMPT = f"""You extract Project ID and Project Name from a construction specification PDF.
 
 The PDF text is available via tools — do NOT guess. Prefer search_text for identifiers
 like project numbers / titles, then read_page if you need more context.
+Start on early pages (cover / title block); only search deeper if needed.
 
 When you have an answer (or are confident fields are missing), call submit_extraction.
-Use null for fields you cannot find. Do not invent values.
-Project metadata is usually on early pages (cover / title block).
+
+{FIELD_RULES}
 """
 
-FILE_API_PROMPT = """Extract project metadata from this construction specification PDF.
+FILE_API_PROMPT = f"""Extract project metadata from this construction specification PDF.
 
 Return JSON with exactly these fields:
 - project_id: the project ID / number if present, else null
 - project_name: the project name / title if present, else null
 
-If a field cannot be found, use null. Do not invent values.
+{FIELD_RULES}
 """
 
 
@@ -172,12 +174,15 @@ def _tool_declarations() -> list[types.FunctionDeclaration]:
                     "project_name": {
                         "type": "string",
                         "nullable": True,
-                        "description": "Project name/title or null",
+                        "description": (
+                            "Full official project title from the cover/title block "
+                            "(exact wording, including work description if part of that title)"
+                        ),
                     },
                     "confidence": {
                         "type": "string",
                         "enum": ["high", "low"],
-                        "description": "Confidence in the extraction",
+                        "description": "high only when the value is labeled or clearly the primary title",
                     },
                 },
                 "required": ["project_id", "project_name", "confidence"],
@@ -256,7 +261,10 @@ def _agentic_extract(
         response = client.models.generate_content(
             model=settings.gemini_model,
             contents=contents,
-            config=types.GenerateContentConfig(tools=tools),
+            config=types.GenerateContentConfig(
+                tools=tools,
+                temperature=0.0,
+            ),
         )
 
         function_calls = list(getattr(response, "function_calls", None) or [])
@@ -323,10 +331,17 @@ def _agentic_extract(
             "confidence": submitted.get("confidence") or "low",
         }
 
-    fields = ExtractedFields(
-        project_id=final.get("project_id"),
-        project_name=final.get("project_name"),
+    fields = normalize_extracted_fields(
+        ExtractedFields(
+            project_id=final.get("project_id"),
+            project_name=final.get("project_name"),
+        )
     )
+    final = {
+        **final,
+        "project_id": fields.project_id,
+        "project_name": fields.project_name,
+    }
     raw = {"path": "agentic", "final": final, "trace": trace}
     return fields, raw
 
@@ -376,6 +391,7 @@ def _file_api_extract(
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=ExtractedFields,
+                temperature=0.0,
             ),
         )
         raw_text = response.text or "{}"
@@ -392,7 +408,12 @@ def _file_api_extract(
                 },
             ) from None
 
-        fields = ExtractedFields.model_validate(final_obj)
+        fields = normalize_extracted_fields(ExtractedFields.model_validate(final_obj))
+        final_obj = {
+            **final_obj,
+            "project_id": fields.project_id,
+            "project_name": fields.project_name,
+        }
         raw = {"path": "file_api_fallback", "final": final_obj, "trace": []}
         _emit(on_progress, "analyzing", fraction=1.0, meta={"path": "file_api_fallback"})
         return fields, raw, file_uri

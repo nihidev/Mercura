@@ -47,12 +47,70 @@ async def list_documents(conn: asyncpg.Connection) -> list[dict[str, Any]]:
         SELECT id, original_filename, status, project_id, project_name,
                error_message, created_at, updated_at,
                processing_started_at, processing_completed_at,
-               progress_pct, progress_stage, progress_message, progress_meta
+               progress_pct, progress_stage, progress_message, progress_meta,
+               raw_gemini_output #>> '{final,confidence}' AS extraction_confidence
         FROM documents
         ORDER BY created_at DESC
         """
     )
     return [_row_to_dict(r) for r in rows]
+
+
+async def pipeline_stats(conn: asyncpg.Connection) -> dict[str, Any]:
+    """Aggregate processing outcomes for a lightweight ops view."""
+    row = await conn.fetchrow(
+        """
+        SELECT
+          count(*)::int AS total,
+          count(*) FILTER (WHERE status = 'pending')::int AS pending,
+          count(*) FILTER (WHERE status = 'processing')::int AS processing,
+          count(*) FILTER (WHERE status = 'completed')::int AS completed,
+          count(*) FILTER (WHERE status = 'error')::int AS error,
+          avg(
+            EXTRACT(EPOCH FROM (processing_completed_at - processing_started_at)) * 1000
+          ) FILTER (
+            WHERE status = 'completed'
+              AND processing_started_at IS NOT NULL
+              AND processing_completed_at IS NOT NULL
+          ) AS avg_processing_ms,
+          count(*) FILTER (
+            WHERE coalesce(raw_gemini_output->>'path', '') = 'agentic'
+          )::int AS path_agentic,
+          count(*) FILTER (
+            WHERE coalesce(raw_gemini_output->>'path', '') = 'file_api_fallback'
+          )::int AS path_file_api,
+          count(*) FILTER (
+            WHERE coalesce(raw_gemini_output->>'_provider', '') = 'openai'
+               OR coalesce(raw_gemini_output->>'path', '') = 'openai'
+          )::int AS path_openai
+        FROM documents
+        """
+    )
+    assert row is not None
+    total = int(row["total"] or 0)
+    completed = int(row["completed"] or 0)
+    error = int(row["error"] or 0)
+    terminal = completed + error
+    agentic = int(row["path_agentic"] or 0)
+    file_api = int(row["path_file_api"] or 0)
+    openai = int(row["path_openai"] or 0)
+    classified = agentic + file_api + openai
+    avg_ms = row["avg_processing_ms"]
+    return {
+        "total": total,
+        "pending": int(row["pending"] or 0),
+        "processing": int(row["processing"] or 0),
+        "completed": completed,
+        "error": error,
+        "success_rate": (completed / terminal) if terminal else None,
+        "avg_processing_ms": float(avg_ms) if avg_ms is not None else None,
+        "by_path": {
+            "agentic": agentic,
+            "file_api_fallback": file_api,
+            "openai": openai,
+            "other": max(0, completed - classified),
+        },
+    }
 
 
 async def get_document(conn: asyncpg.Connection, document_id: UUID) -> dict[str, Any] | None:

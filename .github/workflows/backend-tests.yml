@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "server/**"
+      - "app/**"
       - ".github/workflows/backend-tests.yml"
   pull_request:
     paths:
       - "server/**"
+      - "app/**"
       - ".github/workflows/backend-tests.yml"
 
 jobs:
@@ -29,3 +31,22 @@ jobs:
         env:
           CORS_ORIGINS: http://127.0.0.1:5173
         run: pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Typecheck + build
+        run: npm run build

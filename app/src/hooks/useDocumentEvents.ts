@@ -7,10 +7,7 @@ const INVALIDATION_DEBOUNCE_MS = 300
 const SSE_FAIL_FALLBACK_MS = 8000
 const POLL_INTERVAL_MS = 7000
 
-function patchDocumentFields(
-  doc: Document,
-  event: DocumentEvent,
-): Document {
+function patchDocumentFields(doc: Document, event: DocumentEvent): Document {
   return {
     ...doc,
     ...(event.status != null ? { status: event.status } : {}),
@@ -41,7 +38,7 @@ export function useDocumentEvents(enabled = true) {
     if (pollTimer.current != null) return
     setConnectionState('polling')
     pollTimer.current = setInterval(() => {
-      void qc.invalidateQueries({ queryKey: ['documents'] })
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
     }, POLL_INTERVAL_MS)
   }, [qc])
 
@@ -52,10 +49,11 @@ export function useDocumentEvents(enabled = true) {
       timer.current = null
       const ids = [...pendingIds.current]
       pendingIds.current.clear()
-      void qc.invalidateQueries({ queryKey: ['documents'] })
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
       for (const id of ids) {
-        void qc.invalidateQueries({ queryKey: ['documents', id] })
+        void qc.invalidateQueries({ queryKey: ['document', id] })
       }
+      void qc.invalidateQueries({ queryKey: ['stats'] })
     }
 
     function scheduleInvalidation(id?: string) {
@@ -70,7 +68,7 @@ export function useDocumentEvents(enabled = true) {
         if (!old) return old
         return old.map((doc) => (doc.id === event.id ? patchDocumentFields(doc, event) : doc))
       })
-      qc.setQueryData<DocumentDetail>(['documents', event.id], (old) => {
+      qc.setQueryData<DocumentDetail>(['document', event.id], (old) => {
         if (!old) return old
         return patchDocumentFields(old, event) as DocumentDetail
       })
@@ -85,7 +83,7 @@ export function useDocumentEvents(enabled = true) {
         clearTimeout(failTimer.current)
         failTimer.current = null
       }
-      void qc.invalidateQueries({ queryKey: ['documents'] })
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
     }
 
     source.onmessage = (event) => {
@@ -103,7 +101,6 @@ export function useDocumentEvents(enabled = true) {
       if (failTimer.current == null) {
         failTimer.current = setTimeout(() => {
           failTimer.current = null
-          // Only poll while there may be active work
           void listDocuments()
             .then((docs) => {
               const active = docs.some(

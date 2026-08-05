@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from config import get_settings
-from db import close_pool, init_pool
+from db import close_pool, get_pool, init_pool
 from logging_config import configure_logging
 from routers import documents as documents_router
 from routers import events as events_router
+from routers import stats as stats_router
 from services.events import broadcaster
 
 
@@ -45,8 +47,19 @@ app.add_middleware(
 
 app.include_router(documents_router.router)
 app.include_router(events_router.router)
+app.include_router(stats_router.router)
 
 
 @app.get("/health")
-def health_check():
-    return {"status": "ok"}
+async def health_check():
+    """Liveness + Postgres reachability. Returns 503 if the DB pool cannot answer."""
+    try:
+        pool = get_pool()
+        async with pool.acquire() as conn:
+            await conn.execute("SELECT 1")
+    except Exception:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unhealthy", "database": "unreachable"},
+        )
+    return {"status": "ok", "database": "ok"}

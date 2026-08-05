@@ -1,5 +1,7 @@
 import type { Document } from '../lib/types'
-import { stageLabel } from '../lib/progressCopy'
+import { normalizeConfidence } from '../lib/confidence'
+import { displayProgress } from '../lib/progressCopy'
+import { ConfidenceCallout } from './ConfidenceCallout'
 import { ElapsedTimer } from './ElapsedTimer'
 import { ProgressBar } from './ProgressBar'
 import { StatusBadge } from './StatusBadge'
@@ -51,27 +53,39 @@ export function DocumentList({ documents, selectedId, onSelect, isLoading, isErr
         </thead>
         <tbody>
           {documents.map((doc) => {
-            const indeterminate = doc.status === 'pending' && (doc.progress_pct ?? 0) === 0
+            const progress = displayProgress(doc)
+            const confidence = normalizeConfidence(doc.extraction_confidence)
+            const needsReview = doc.status === 'completed' && confidence === 'low'
             return (
               <tr
                 key={doc.id}
-                className={doc.id === selectedId ? 'selected' : undefined}
+                className={[
+                  doc.id === selectedId ? 'selected' : undefined,
+                  needsReview ? 'needs-review' : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' ') || undefined}
                 onClick={() => onSelect(doc.id)}
               >
-                <td className="doc-filename">{doc.original_filename}</td>
+                <td className="doc-filename">
+                  <span className="doc-filename-row">
+                    {doc.original_filename}
+                    <ConfidenceCallout confidence={confidence} compact />
+                  </span>
+                </td>
                 <td>
                   <StatusBadge status={doc.status} />
                 </td>
                 <td className="doc-progress-cell">
                   <ProgressBar
-                    value={doc.progress_pct ?? 0}
-                    indeterminate={indeterminate}
-                    label={stageLabel(doc.progress_stage, doc.progress_message)}
+                    value={progress.pct}
+                    indeterminate={progress.indeterminate}
+                    label={progress.message}
                     compact
                   />
                   <span className="doc-stage muted">
-                    {stageLabel(doc.progress_stage, doc.progress_message)}
-                    {!indeterminate && doc.status !== 'completed' ? ` · ${doc.progress_pct ?? 0}%` : ''}
+                    {progress.message}
+                    {!progress.indeterminate ? ` · ${progress.pct}%` : ''}
                   </span>
                 </td>
                 <td>{doc.project_name ?? '—'}</td>

@@ -37,11 +37,47 @@ def test_extracted_fields_partial():
     assert fields.project_name is None
 
 
-def test_health_handler():
-    from main import health_check
+@pytest.mark.asyncio
+async def test_health_handler_ok(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
 
-    assert health_check() == {"status": "ok"}
+    import main
 
+    conn = AsyncMock()
+    conn.execute = AsyncMock(return_value="SELECT 1")
+    pool = MagicMock()
+    pool.acquire = MagicMock(
+        return_value=AsyncMock(
+            __aenter__=AsyncMock(return_value=conn),
+            __aexit__=AsyncMock(return_value=None),
+        )
+    )
+    monkeypatch.setattr(main, "get_pool", lambda: pool)
+
+    result = await main.health_check()
+    assert result == {"status": "ok", "database": "ok"}
+    conn.execute.assert_awaited_once_with("SELECT 1")
+
+
+@pytest.mark.asyncio
+async def test_health_handler_db_down(monkeypatch):
+    from fastapi.responses import JSONResponse
+    import json
+
+    import main
+
+    def boom():
+        raise RuntimeError("Database pool is not initialized")
+
+    monkeypatch.setattr(main, "get_pool", boom)
+
+    result = await main.health_check()
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 503
+    assert json.loads(result.body) == {
+        "status": "unhealthy",
+        "database": "unreachable",
+    }
 
 @pytest.mark.asyncio
 async def test_worker_concurrency_processes_in_parallel():

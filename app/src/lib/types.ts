@@ -24,6 +24,8 @@ export interface ProgressMeta {
   [key: string]: unknown
 }
 
+export type ExtractionConfidence = 'high' | 'low'
+
 export interface Document {
   id: string
   original_filename: string
@@ -39,6 +41,24 @@ export interface Document {
   progress_stage: ProgressStage | null
   progress_message: string | null
   progress_meta?: ProgressMeta | null
+  /** From raw_gemini_output.final.confidence when present. */
+  extraction_confidence?: ExtractionConfidence | string | null
+}
+
+export interface PipelineStats {
+  total: number
+  pending: number
+  processing: number
+  completed: number
+  error: number
+  success_rate: number | null
+  avg_processing_ms: number | null
+  by_path: {
+    agentic: number
+    file_api_fallback: number
+    openai: number
+    other: number
+  }
 }
 
 export interface Comment {

@@ -1,4 +1,4 @@
-import type { Comment, Document, DocumentDetail, DocumentUpdate, UploadResponse } from './types'
+import type { Comment, Document, DocumentDetail, DocumentUpdate, PipelineStats, UploadResponse } from './types'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
 
@@ -84,4 +84,8 @@ export async function getFileUrl(id: string): Promise<{ url: string; expires_in_
 
 export function eventsUrl(): string {
   return `${API_BASE}/api/events/stream`
+}
+
+export async function getPipelineStats(): Promise<PipelineStats> {
+  return request<PipelineStats>('/api/stats')
 }

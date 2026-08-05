@@ -30,7 +30,7 @@ Construction specification PDFs can be hundreds or thousands of pages; Gemini ex
 - Advanced search; extra construction metadata extraction.
 - Collaboration features; custom WebSockets.
 - Kubernetes / multi-cloud deployment.
-- Multiple AI providers in implementation (Gemini only; abstracted for future swap).
+- User-facing AI-provider selection/config (Gemini primary → OpenAI fallback is a fixed internal order, not user-selectable).
 - Supabase client in the browser; Supabase Realtime (SSE used instead).
 
 ---
@@ -66,7 +66,7 @@ This is an asynchronous systems design exercise. Extraction is intentionally bou
 3. API creates a `documents` row (`pending`) and enqueues pgmq job.
 4. API returns `202` immediately.
 5. UI shows documents; SSE pushes status changes.
-6. Worker consumes job, downloads PDF, calls Gemini File API.
+6. Worker consumes job, downloads PDF, extracts via Gemini (agentic text tools, or File API fallback for scans) then OpenAI if Gemini fails.
 7. Worker persists structured fields + raw output; sets `completed` or `error`.
 8. User edits fields and adds comments via API.
 
@@ -89,7 +89,7 @@ React (Vite + TS + React Query)
          Worker process(es)
                 │
                 ▼
-         Gemini File API
+   Gemini (agentic + File API fallback) → OpenAI (backup)
 ```
 
 Critical rule: Gemini processing never executes inside the upload request.
@@ -154,7 +154,7 @@ Only module that talks to `google-genai`. Fast path: local `pypdf` text + tool-u
 
 # Data Flow
 
-Upload → FastAPI → Storage → document row `pending` → pgmq enqueue → 202 → Worker read → download → Gemini File API → persist fields + `raw_gemini_output` → `completed`/`error` → NOTIFY → SSE → React Query invalidate → user PATCH/comments.
+Upload → FastAPI → Storage → document row `pending` → pgmq enqueue → 202 → Worker read → download → Gemini (agentic/File API) → OpenAI if Gemini fails → persist fields + `raw_gemini_output` → `completed`/`error` → NOTIFY → SSE → React Query invalidate → user PATCH/comments.
 
 ---
 
@@ -162,7 +162,8 @@ Upload → FastAPI → Storage → document row `pending` → pgmq enqueue → 2
 
 | Dependency | Capability | Status |
 |------------|------------|--------|
-| Google Gemini | Extract Project ID/Name from PDFs (File API) | VERIFIED |
+| Google Gemini | Extract Project ID/Name from PDFs (agentic tools, primary) | VERIFIED |
+| OpenAI | Backup extraction when Gemini fails/unconfigured | VERIFIED |
 | Supabase Postgres | Persist documents/comments | ASSUMED |
 | Supabase Storage | Store PDFs | ASSUMED |
 | pgmq | Durable queue | ASSUMED |
@@ -229,7 +230,7 @@ Upload → FastAPI → Storage → document row `pending` → pgmq enqueue → 2
 - Upload returns immediately; FastAPI never runs Gemini.
 - Workers execute extraction; PDFs in object storage; Postgres is system of record.
 - Queue is durable (pgmq); concurrent multi-document processing.
-- Editable metadata; comments; Gemini only via service abstraction.
+- Editable metadata; comments; AI extraction only via service abstraction (`services/extraction.py`).
 - Raw Gemini responses persisted; extraction idempotent per document.
 - UI receives live status via SSE (not Supabase Realtime, not polling-as-primary).
 
@@ -245,12 +246,13 @@ Upload → FastAPI → Storage → document row `pending` → pgmq enqueue → 2
 6. React Query UI + SSE invalidation.
 7. Comments, edit, retry, presigned file URL.
 8. Unit tests (Gemini/storage mocked) + concurrency test + sample PDF verification; CI runs pytest.
+9. Frontend Vitest (progress/upload validation) + synthetic 1000-page agentic proof + VT heartbeat test.
 
 ---
 
 # Definition of Success
 
-Users can upload multiple PDFs, get an immediate response, see live status, process concurrently, view/edit Project ID and Name, add comments, retry errors, open a file link, and recover from worker retries without duplicate extraction rows. API stays responsive during long Gemini runs.
+Users can upload multiple PDFs, get an immediate response, see live status, process concurrently, view/edit Project ID and Name, add comments, retry errors, open a file link, and recover from worker retries without duplicate extraction rows. API stays responsive during long Gemini runs. Low agent confidence surfaces as an explicit review warning. Pipeline stats (`GET /api/stats`) expose success rate, avg duration, and extraction-path mix. Concurrent processing is proven by `tests/test_concurrency_e2e.py` and optional `python -m scripts.concurrency_proof`.
 
 ---
 
@@ -290,3 +292,4 @@ Users can upload multiple PDFs, get an immediate response, see live status, proc
 - Optimistic locking / ETags.
 - First-pages-only optimization superseded by agentic text tools (File API fallback remains for scans).
 - Confidence scores as a first-class DB/UI field (confidence may appear only inside agent `raw_gemini_output.final`).
+- Live Gemini run against a real 1000-page scan (cost/time); scale is covered by synthetic 1000-page text PDF + VT heartbeat unit tests instead.

@@ -45,6 +45,39 @@ export function stageLabel(stage: string | null | undefined, fallback?: string |
   return STAGE_LABELS[stage] ?? stage
 }
 
+/** Prefer terminal status over stale progress columns (e.g. completed before progress backfill). */
+export function displayProgress(doc: {
+  status: string
+  progress_pct?: number | null
+  progress_stage?: string | null
+  progress_message?: string | null
+}): { pct: number; stage: string | null; message: string; indeterminate: boolean } {
+  if (doc.status === 'completed') {
+    return {
+      pct: 100,
+      stage: 'completed',
+      message: STAGE_LABELS.completed,
+      indeterminate: false,
+    }
+  }
+  if (doc.status === 'error') {
+    return {
+      pct: Math.max(0, Math.min(100, doc.progress_pct ?? 0)),
+      stage: doc.progress_stage ?? 'error',
+      message: stageLabel(doc.progress_stage, doc.progress_message) || STAGE_LABELS.error,
+      indeterminate: false,
+    }
+  }
+  const pct = Math.max(0, Math.min(100, doc.progress_pct ?? 0))
+  const indeterminate = doc.status === 'pending' && pct === 0
+  return {
+    pct,
+    stage: doc.progress_stage ?? null,
+    message: stageLabel(doc.progress_stage, doc.progress_message),
+    indeterminate,
+  }
+}
+
 export function stepperIndex(stage: string | null | undefined, status: string): number {
   if (status === 'completed' || stage === 'completed') return STEPPER_STEPS.length - 1
   if (status === 'error' || stage === 'error') {

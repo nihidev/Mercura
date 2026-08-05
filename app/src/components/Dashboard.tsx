@@ -5,6 +5,7 @@ import { BatchPulse } from './BatchPulse'
 import { DocumentDetailPanel } from './DocumentDetailPanel'
 import { DocumentList } from './DocumentList'
 import { LiveConnectionChip } from './LiveConnectionChip'
+import { StatsPanel } from './StatsPanel'
 import { UploadPanel } from './UploadPanel'
 
 export function Dashboard() {
@@ -24,6 +25,7 @@ export function Dashboard() {
 
       <BatchPulse documents={data} />
       <UploadPanel />
+      <StatsPanel />
 
       {error && <p className="error">{(error as Error).message}</p>}
 
