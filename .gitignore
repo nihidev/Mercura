@@ -1,0 +1,17 @@
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.DS_Store
+.env
+server/.env
+app/.env
+.venv/
+venv/
+node_modules/
+dist/
+.supabase/
+.pytest_cache/
+supabase/.branches/
+supabase/.temp/

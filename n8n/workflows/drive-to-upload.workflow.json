@@ -1,0 +1,274 @@
+{
+  "name": "Take-Home: Spec PDF Drive Ingest",
+  "nodes": [
+    {
+      "id": "7ee751d4-2d4c-4726-ae41-3bf2ec2fe53d",
+      "name": "Every 1 Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300],
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "minutes", "minutesInterval": 1 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "53663097-5841-4beb-afc2-8120b88241dd",
+      "name": "Get Last Check Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "notes": "Watermark pattern (same as BrainBridge's inbox workflow) so we only list Drive files modified since the last successful run, instead of relying solely on moving processed files out of the folder.",
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst lastCheck = staticData.lastCheckedISO || '1970-01-01T00:00:00.000Z';\nreturn [{ json: { lastCheck } }];"
+      }
+    },
+    {
+      "id": "5d3fca21-b104-482f-9f8a-2cee6bc00fe7",
+      "name": "Google Drive: List New PDFs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300],
+      "notes": "Watched folder: 'Spec PDF Ingest' (14q6jz6Jo0MSjFFUcLYVIfMkYkQg_Pz2O).",
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/drive/v3/files",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "='14q6jz6Jo0MSjFFUcLYVIfMkYkQg_Pz2O' in parents and trashed=false and mimeType='application/pdf' and modifiedTime > '{{ $('Get Last Check Time').first().json.lastCheck }}'"
+            },
+            {
+              "name": "fields",
+              "value": "files(id,name,mimeType,modifiedTime),nextPageToken"
+            },
+            {
+              "name": "orderBy",
+              "value": "modifiedTime"
+            },
+            {
+              "name": "pageSize",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "B4vHM5Bzhb78cUKm",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "e2270b86-7ca7-49e5-968a-3d263257e43f",
+      "name": "Split Files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300],
+      "parameters": {
+        "jsCode": "const files = $input.first().json.files || [];\nreturn files.map(f => ({ json: f }));"
+      }
+    },
+    {
+      "id": "34ee281a-ced9-48ed-a59c-ddcdb5fc1a3c",
+      "name": "Google Drive: Download File",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.id }}?alt=media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "B4vHM5Bzhb78cUKm",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "f57c063d-5674-47a4-9105-feb4b33f46c1",
+      "name": "Fix Binary Filename",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300],
+      "parameters": {
+        "jsCode": "for (const item of $input.all()) {\n  if (item.binary?.data) {\n    item.binary.data.fileName = item.json.name;\n    item.binary.data.mimeType = 'application/pdf';\n  }\n}\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "b1a82155-1a4d-4bfd-adf0-e767512fcf24",
+      "name": "Upload to App",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 300],
+      "notes": "URL assumes the FastAPI server runs on the host (uvicorn), not in a container — if Cursor's build containerizes the API instead, change this to the compose service name (e.g. http://api:8000). No auth: the app has none by design.",
+      "parameters": {
+        "method": "POST",
+        "url": "=http://host.docker.internal:8000/api/documents",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "files",
+              "parameterType": "formBinaryData",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ce46fea5-fa6e-4bb9-aab3-2c082fc7c3ae",
+      "name": "Upload Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "upload-status-check",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 202,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1a28bb4-4325-48db-a855-a4366a9883fc",
+      "name": "Google Drive: Move to Processed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 180],
+      "notes": "Moves into 'Processed' (1ug6p8zYziJf_0s40T9kjiORg03xwuSDQ) out of 'Spec PDF Ingest'.",
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Split Files').item.json.id }}?addParents=1ug6p8zYziJf_0s40T9kjiORg03xwuSDQ&removeParents=14q6jz6Jo0MSjFFUcLYVIfMkYkQg_Pz2O&fields=id,name,webViewLink",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "B4vHM5Bzhb78cUKm",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "8e8cd9c3-6993-4865-be0b-9d837a6b8541",
+      "name": "Google Drive: Move to Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 420],
+      "notes": "Moves into 'Failed' (1pYBf7GddTFJl6F3ELJOWTrUhG4pNSOyi) out of 'Spec PDF Ingest'.",
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Split Files').item.json.id }}?addParents=1pYBf7GddTFJl6F3ELJOWTrUhG4pNSOyi&removeParents=14q6jz6Jo0MSjFFUcLYVIfMkYkQg_Pz2O&fields=id,name,webViewLink",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "B4vHM5Bzhb78cUKm",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "7e420704-87c6-4815-b02e-cac96bbe513d",
+      "name": "Advance Watermark",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 300],
+      "notes": "Merge point for both branches. Advances the watermark past every file listed this run (whether upload succeeded or failed) so a permanently-failing file doesn't block newer files from being picked up on the next poll — it's already been moved to Failed and removed from the watched folder anyway.",
+      "parameters": {
+        "jsCode": "const items = $input.all();\nlet maxTime = $('Get Last Check Time').first().json.lastCheck;\nfor (const item of $('Split Files').all()) {\n  const mt = item.json.modifiedTime;\n  if (mt && mt > maxTime) maxTime = mt;\n}\nconst staticData = $getWorkflowStaticData('global');\nstaticData.lastCheckedISO = maxTime;\nreturn items;"
+      }
+    }
+  ],
+  "connections": {
+    "Every 1 Minute": {
+      "main": [[{ "node": "Get Last Check Time", "type": "main", "index": 0 }]]
+    },
+    "Get Last Check Time": {
+      "main": [[{ "node": "Google Drive: List New PDFs", "type": "main", "index": 0 }]]
+    },
+    "Google Drive: List New PDFs": {
+      "main": [[{ "node": "Split Files", "type": "main", "index": 0 }]]
+    },
+    "Split Files": {
+      "main": [[{ "node": "Google Drive: Download File", "type": "main", "index": 0 }]]
+    },
+    "Google Drive: Download File": {
+      "main": [[{ "node": "Fix Binary Filename", "type": "main", "index": 0 }]]
+    },
+    "Fix Binary Filename": {
+      "main": [[{ "node": "Upload to App", "type": "main", "index": 0 }]]
+    },
+    "Upload to App": {
+      "main": [[{ "node": "Upload Succeeded?", "type": "main", "index": 0 }]]
+    },
+    "Upload Succeeded?": {
+      "main": [
+        [{ "node": "Google Drive: Move to Processed", "type": "main", "index": 0 }],
+        [{ "node": "Google Drive: Move to Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Google Drive: Move to Processed": {
+      "main": [[{ "node": "Advance Watermark", "type": "main", "index": 0 }]]
+    },
+    "Google Drive: Move to Failed": {
+      "main": [[{ "node": "Advance Watermark", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 600
+  },
+  "meta": null,
+  "tags": [],
+  "active": false
+}
