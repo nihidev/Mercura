@@ -36,7 +36,7 @@ export const STEPPER_STEPS: { key: string; label: string; stages: ProgressStage[
     ],
   },
   { key: 'save', label: 'Save', stages: ['saving'] },
-  { key: 'done', label: 'Done', stages: ['completed'] },
+  { key: 'done', label: 'Complete', stages: ['completed'] },
 ]
 
 export function stageLabel(stage: string | null | undefined, fallback?: string | null): string {

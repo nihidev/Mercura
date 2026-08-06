@@ -14,7 +14,9 @@ def test_band_percent_endpoints():
     assert band_percent("queued") == 0
     assert band_percent("completed") == 100
     assert band_percent("downloading", 0.0) == 5
-    assert band_percent("downloading", 1.0) == 12
+    assert band_percent("downloading", 1.0) == 15
+    assert band_percent("uploading_to_gemini", 0.0) == 28
+    assert band_percent("choosing_path", 1.0) == 24
 
 
 def test_band_percent_interpolates_searching():

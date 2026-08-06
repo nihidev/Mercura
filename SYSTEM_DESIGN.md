@@ -13,7 +13,7 @@ flowchart LR
     subgraph API["FastAPI (uvicorn)"]
         Upload["POST /api/documents"]
         Reads["GET list / detail / stats"]
-        Writes["PATCH · comments · retry"]
+        Writes["PATCH · DELETE · comments · retry"]
         SSE["GET /api/events/stream"]
     end
 
@@ -34,7 +34,7 @@ flowchart LR
     Gemini["Gemini\nagentic text tools\n+ File API fallback"]
     OpenAI["OpenAI\n(backup provider)"]
 
-    UI -->|upload / edit / comment / retry| API
+    UI -->|upload / edit / delete / comment / retry| API
     UI <-->|live status| SSE
     Upload -->|INSERT pending + enqueue| Documents
     Upload --> Queue
@@ -181,7 +181,7 @@ No authentication is in scope (documented non-goal), so the defenses are structu
 
 ## 11. Known Limitations (accepted, not oversights)
 
-- No document delete / storage cleanup, no job cancellation, no optimistic locking on concurrent edits (last-write-wins) — all explicitly deferred in `PROJECT_CONTEXT.md`.
+- No job cancellation, no optimistic locking on concurrent edits (last-write-wins) — explicitly deferred in `PROJECT_CONTEXT.md`.
 - The agentic fast path only helps text-bearing PDFs; the two sample PDFs provided in this challenge are scanned/image-heavy and exercise the File API fallback path instead — both paths are real and tested, but the "smart" path isn't demoable against the provided fixtures.
 - Single global tenant — no per-user data isolation, by design.
 - Observability gaps called out in §8 (logfmt not JSON; no worker liveness probe; stats are snapshots) — accepted for this scope rather than half-implemented.

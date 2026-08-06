@@ -351,8 +351,19 @@ def _upload_and_wait(
     path: Path,
     on_progress: ProgressCallback | None = None,
 ) -> Any:
-    _emit(on_progress, "uploading_to_gemini", fraction=0.0, meta={"path": "file_api_fallback"})
+    _emit(
+        on_progress,
+        "uploading_to_gemini",
+        fraction=0.15,
+        meta={"path": "file_api_fallback"},
+    )
     uploaded = client.files.upload(file=str(path))
+    _emit(
+        on_progress,
+        "uploading_to_gemini",
+        fraction=1.0,
+        meta={"path": "file_api_fallback"},
+    )
     _emit(on_progress, "waiting_gemini", fraction=0.0, meta={"path": "file_api_fallback"})
     deadline = time.time() + 300
     poll = 0

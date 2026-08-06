@@ -76,7 +76,7 @@ This is an asynchronous systems design exercise. Extraction is intentionally bou
 
 ```
 React (Vite + TS + React Query)
-        │  upload / PATCH / comments / retry
+        │  upload / PATCH / DELETE / comments / retry
         │  SSE /api/events/stream
         ▼
    FastAPI API  ──LISTEN──► pg_notify(document_changes)
@@ -104,7 +104,7 @@ Upload UI; status display; edit metadata; comments; subscribe to SSE and invalid
 
 ## FastAPI
 
-Accept uploads; write Storage + DB + enqueue; serve list/detail/PATCH/comments/retry/presigned file URL; fan out SSE from `LISTEN document_changes`. Never calls Gemini.
+Accept uploads; write Storage + DB + enqueue; serve list/detail/PATCH/DELETE/comments/retry/presigned file URL; fan out SSE from `LISTEN document_changes`. Never calls Gemini.
 
 ## Worker
 
@@ -252,7 +252,7 @@ Upload → FastAPI → Storage → document row `pending` → pgmq enqueue → 2
 
 # Definition of Success
 
-Users can upload multiple PDFs, get an immediate response, see live status, process concurrently, view/edit Project ID and Name, add comments, retry errors, open a file link, and recover from worker retries without duplicate extraction rows. API stays responsive during long Gemini runs. Low agent confidence surfaces as an explicit review warning. Pipeline stats (`GET /api/stats`) expose success rate, avg duration, and extraction-path mix. Concurrent processing is proven by `tests/test_concurrency_e2e.py` and optional `python -m scripts.concurrency_proof`.
+Users can upload multiple PDFs, get an immediate response, see live status, process concurrently, view/edit Project ID and Name, add comments, delete documents (DB + Storage cleanup), retry errors, open a file link, and recover from worker retries without duplicate extraction rows. API stays responsive during long Gemini runs. Low agent confidence surfaces as an explicit review warning. Pipeline stats (`GET /api/stats`) expose success rate, avg duration, and extraction-path mix. Concurrent processing is proven by `tests/test_concurrency_e2e.py` and optional `python -m scripts.concurrency_proof`.
 
 ---
 
@@ -281,12 +281,12 @@ Users can upload multiple PDFs, get an immediate response, see live status, proc
 | Malformed Gemini JSON | Persist raw; partial usable → `completed` with nulls; else `error` |
 | Concurrent edits | Last-write-wins; worker fills project fields only if still null |
 | File preview | Presigned URL via `GET /api/documents/{id}/file` |
+| Document delete | `DELETE /api/documents/{id}` removes row (+ comment cascade) and best-effort Storage object |
 | Manual recovery | `POST /api/documents/{id}/retry` |
 | Bucket / queue names | `spec-pdfs` / `document_processing` |
 
 ## Remaining open (acceptable deferrals)
 
-- Document delete + Storage cleanup UI.
 - Dead-letter queue UI beyond `error` + archive.
 - Job cancellation.
 - Optimistic locking / ETags.

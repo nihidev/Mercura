@@ -118,6 +118,15 @@ async def get_document(conn: asyncpg.Connection, document_id: UUID) -> dict[str,
     return _row_to_dict(row) if row else None
 
 
+async def delete_document(conn: asyncpg.Connection, document_id: UUID) -> dict[str, Any] | None:
+    """Delete the document row (comments cascade). Returns the deleted row, or None if missing."""
+    row = await conn.fetchrow(
+        "DELETE FROM documents WHERE id = $1 RETURNING *",
+        document_id,
+    )
+    return _row_to_dict(row) if row else None
+
+
 async def update_document_fields(
     conn: asyncpg.Connection,
     document_id: UUID,
@@ -176,7 +185,7 @@ async def update_progress(
         """
         UPDATE documents
         SET
-          progress_pct = $2,
+          progress_pct = GREATEST(progress_pct, $2),
           progress_stage = $3,
           progress_message = $4,
           progress_meta = COALESCE($5::jsonb, progress_meta)

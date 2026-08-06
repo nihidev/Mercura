@@ -72,6 +72,12 @@ describe('stepperIndex', () => {
   })
 })
 
+describe('STEPPER_STEPS labels', () => {
+  it('labels the final milestone Complete', () => {
+    expect(STEPPER_STEPS.at(-1)?.label).toBe('Complete')
+  })
+})
+
 describe('formatDuration', () => {
   it('formats seconds and minutes', () => {
     expect(formatDuration(4500)).toBe('4s')

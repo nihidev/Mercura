@@ -17,14 +17,14 @@ logger = logging.getLogger(__name__)
 # Stage key → (band_start, band_end) for interpolate within the stage.
 STAGE_BANDS: Mapping[str, tuple[int, int]] = {
     "queued": (0, 0),
-    "downloading": (5, 12),
-    "extracting_text": (12, 22),
-    "choosing_path": (22, 25),
-    "searching": (25, 70),
+    "downloading": (5, 15),
+    "extracting_text": (15, 22),
+    "choosing_path": (22, 24),
+    "searching": (24, 70),
     "submitting": (70, 85),
-    "uploading_to_gemini": (25, 45),
-    "waiting_gemini": (45, 65),
-    "analyzing": (65, 90),
+    "uploading_to_gemini": (28, 50),
+    "waiting_gemini": (50, 70),
+    "analyzing": (70, 90),
     "saving": (90, 99),
     "completed": (100, 100),
     "error": (0, 0),  # keep last pct — callers pass explicit pct
@@ -100,7 +100,9 @@ class ProgressReporter:
         self._min_interval = min_interval_seconds
         self._last_emit = 0.0
         self._last_stage: str | None = None
+        self._last_pct = -1
         self._futures: list[asyncio.Future[Any]] = []
+        self._write_lock = asyncio.Lock()
 
     def report(
         self,
@@ -115,10 +117,13 @@ class ProgressReporter:
         stage_changed = progress_stage != self._last_stage
         if not force and not stage_changed and (now - self._last_emit) < self._min_interval:
             return
+        # Keep DB/SSE monotonic even if callers emit overlapping bands.
+        pct = max(int(progress_pct), self._last_pct if self._last_pct >= 0 else 0)
         self._last_emit = now
         self._last_stage = progress_stage
+        self._last_pct = pct
         fut = asyncio.run_coroutine_threadsafe(
-            self._write(progress_pct, progress_stage, progress_message, progress_meta),
+            self._write(pct, progress_stage, progress_message, progress_meta),
             self._loop,
         )
         self._futures.append(fut)
@@ -148,15 +153,16 @@ class ProgressReporter:
         progress_meta: dict[str, Any] | None,
     ) -> None:
         try:
-            async with self._pool.acquire() as conn:
-                await documents_repo.update_progress(
-                    conn,
-                    self._document_id,
-                    progress_pct=progress_pct,
-                    progress_stage=progress_stage,
-                    progress_message=progress_message,
-                    progress_meta=progress_meta,
-                )
+            async with self._write_lock:
+                async with self._pool.acquire() as conn:
+                    await documents_repo.update_progress(
+                        conn,
+                        self._document_id,
+                        progress_pct=progress_pct,
+                        progress_stage=progress_stage,
+                        progress_message=progress_message,
+                        progress_meta=progress_meta,
+                    )
         except Exception:  # noqa: BLE001
             logger.exception(
                 "document_id=%s event=progress_write_failed stage=%s",
@@ -170,7 +176,12 @@ class ProgressReporter:
         self._futures.clear()
         for fut in pending:
             try:
-                await asyncio.wrap_future(fut)
+                await asyncio.wait_for(asyncio.wrap_future(fut), timeout=15)
+            except TimeoutError:
+                logger.warning(
+                    "document_id=%s event=progress_future_timeout",
+                    self._document_id,
+                )
             except Exception:  # noqa: BLE001
                 logger.exception(
                     "document_id=%s event=progress_future_failed",

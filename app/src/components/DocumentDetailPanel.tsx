@@ -4,6 +4,7 @@ import { confidenceFromRaw, normalizeConfidence } from '../lib/confidence'
 import { displayProgress, stageLabel } from '../lib/progressCopy'
 import {
   useAddComment,
+  useDeleteDocument,
   useDocument,
   useRetryDocument,
   useUpdateDocument,
@@ -17,13 +18,15 @@ import { StatusBadge } from './StatusBadge'
 
 interface Props {
   documentId: string | null
+  onDeleted?: (id: string) => void
 }
 
-export function DocumentDetailPanel({ documentId }: Props) {
+export function DocumentDetailPanel({ documentId, onDeleted }: Props) {
   const { data, isPending, isFetching, isPlaceholderData, error, isError } = useDocument(documentId)
   const update = useUpdateDocument(documentId ?? '')
   const comment = useAddComment(documentId ?? '')
   const retry = useRetryDocument()
+  const remove = useDeleteDocument()
 
   const [projectId, setProjectId] = useState('')
   const [projectName, setProjectName] = useState('')
@@ -86,6 +89,19 @@ export function DocumentDetailPanel({ documentId }: Props) {
     }
   }
 
+  async function onDelete() {
+    const label = doc.original_filename
+    if (!window.confirm(`Delete “${label}”? This removes the PDF and its extraction data.`)) {
+      return
+    }
+    try {
+      await remove.mutateAsync(doc.id)
+      onDeleted?.(doc.id)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Delete failed')
+    }
+  }
+
   const progress = displayProgress(doc)
   const confidence =
     confidenceFromRaw(doc.raw_gemini_output) ?? normalizeConfidence(doc.extraction_confidence)
@@ -102,7 +118,19 @@ export function DocumentDetailPanel({ documentId }: Props) {
             <p className="muted detail-loading-hint">Refreshing detail…</p>
           )}
         </div>
-        <StatusBadge status={doc.status} />
+        <div className="detail-header-actions">
+          <StatusBadge status={doc.status} />
+          <button
+            type="button"
+            className="btn-danger"
+            onClick={() => {
+              void onDelete()
+            }}
+            disabled={remove.isPending}
+          >
+            {remove.isPending ? 'Deleting…' : 'Delete'}
+          </button>
+        </div>
       </header>
 
       {doc.status === 'completed' && <ConfidenceCallout confidence={confidence} />}

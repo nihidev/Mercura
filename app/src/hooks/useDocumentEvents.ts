@@ -1,23 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { eventsUrl, listDocuments } from '../lib/apiClient'
+import { patchDocumentFields } from '../lib/documentEvents'
 import type { Document, DocumentDetail, DocumentEvent, LiveConnectionState } from '../lib/types'
 
 const INVALIDATION_DEBOUNCE_MS = 300
 const SSE_FAIL_FALLBACK_MS = 8000
 const POLL_INTERVAL_MS = 7000
-
-function patchDocumentFields(doc: Document, event: DocumentEvent): Document {
-  return {
-    ...doc,
-    ...(event.status != null ? { status: event.status } : {}),
-    ...(event.progress_pct != null ? { progress_pct: event.progress_pct } : {}),
-    ...(event.progress_stage !== undefined ? { progress_stage: event.progress_stage } : {}),
-    ...(event.progress_message !== undefined
-      ? { progress_message: event.progress_message }
-      : {}),
-  }
-}
 
 export function useDocumentEvents(enabled = true) {
   const qc = useQueryClient()
@@ -64,6 +53,11 @@ export function useDocumentEvents(enabled = true) {
 
     function applyOptimisticPatch(event: DocumentEvent) {
       if (!event.id) return
+      if (event.op === 'DELETE') {
+        qc.setQueryData<Document[]>(['documents'], (old) => old?.filter((d) => d.id !== event.id))
+        qc.removeQueries({ queryKey: ['document', event.id] })
+        return
+      }
       qc.setQueryData<Document[]>(['documents'], (old) => {
         if (!old) return old
         return old.map((doc) => (doc.id === event.id ? patchDocumentFields(doc, event) : doc))

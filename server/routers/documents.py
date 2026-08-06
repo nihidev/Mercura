@@ -203,6 +203,35 @@ async def update_document(document_id: UUID, body: DocumentUpdateIn) -> Document
     return _to_document_out(row)
 
 
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(document_id: UUID) -> None:
+    """Remove document metadata and best-effort delete the PDF from Storage.
+
+    Comments cascade via FK. In-flight queue jobs archive themselves when the
+    worker finds the row missing.
+    """
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        row = await documents_repo.delete_document(conn, document_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    try:
+        await storage_service.delete_object(
+            key=row["storage_path"],
+            bucket=row["storage_bucket"],
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "document_id=%s event=storage_cleanup_failed path=%s",
+            document_id,
+            row["storage_path"],
+            exc_info=True,
+        )
+
+    logger.info("document_id=%s event=deleted", document_id)
+
+
 @router.get("/{document_id}/comments", response_model=list[CommentOut])
 async def list_document_comments(document_id: UUID) -> list[CommentOut]:
     pool = get_pool()

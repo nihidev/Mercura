@@ -66,6 +66,23 @@ export async function updateDocument(id: string, patch: DocumentUpdate): Promise
   })
 }
 
+export async function deleteDocument(id: string): Promise<void> {
+  await request<void>(`/api/documents/${id}`, { method: 'DELETE' })
+}
+
+export async function deleteDocuments(ids: string[]): Promise<{ deleted: string[]; failed: string[] }> {
+  const unique = [...new Set(ids)]
+  const results = await Promise.allSettled(unique.map((id) => deleteDocument(id)))
+  const deleted: string[] = []
+  const failed: string[] = []
+  results.forEach((result, i) => {
+    const id = unique[i]!
+    if (result.status === 'fulfilled') deleted.push(id)
+    else failed.push(id)
+  })
+  return { deleted, failed }
+}
+
 export async function addComment(id: string, body: string): Promise<Comment> {
   return request<Comment>(`/api/documents/${id}/comments`, {
     method: 'POST',

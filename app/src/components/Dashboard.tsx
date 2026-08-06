@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useDocumentEvents } from '../hooks/useDocumentEvents'
 import { useDocuments } from '../hooks/useDocuments'
 import { BatchPulse } from './BatchPulse'
@@ -12,6 +12,13 @@ export function Dashboard() {
   const { data = [], isLoading, error, isError } = useDocuments()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { connectionState } = useDocumentEvents(true)
+
+  useEffect(() => {
+    if (!selectedId) return
+    if (data.some((d) => d.id === selectedId)) return
+    // Cleared after local delete or SSE DELETE once the list refreshes.
+    if (!isLoading) setSelectedId(null)
+  }, [data, selectedId, isLoading])
 
   return (
     <div className="dashboard">
@@ -35,11 +42,19 @@ export function Dashboard() {
             documents={data}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onDeletedIds={(ids) => {
+              setSelectedId((current) => (current && ids.includes(current) ? null : current))
+            }}
             isLoading={isLoading}
             isError={isError}
           />
         </section>
-        <DocumentDetailPanel documentId={selectedId} />
+        <DocumentDetailPanel
+          documentId={selectedId}
+          onDeleted={(id) => {
+            setSelectedId((current) => (current === id ? null : current))
+          }}
+        />
       </div>
     </div>
   )

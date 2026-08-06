@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   addComment,
+  deleteDocument,
+  deleteDocuments,
   getDocument,
   getPipelineStats,
   listDocuments,
@@ -93,6 +95,36 @@ export function useRetryDocument() {
     onSuccess: (_data, id) => {
       void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
       void qc.invalidateQueries({ queryKey: ['document', id] })
+      void qc.invalidateQueries({ queryKey: ['stats'] })
+    },
+  })
+}
+
+export function useDeleteDocument() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deleteDocument(id),
+    onSuccess: (_data, id) => {
+      qc.setQueryData<Document[]>(['documents'], (old) => old?.filter((d) => d.id !== id))
+      qc.removeQueries({ queryKey: ['document', id] })
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
+      void qc.invalidateQueries({ queryKey: ['stats'] })
+    },
+  })
+}
+
+export function useDeleteDocuments() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: string[]) => deleteDocuments(ids),
+    onSuccess: ({ deleted }) => {
+      if (!deleted.length) return
+      const gone = new Set(deleted)
+      qc.setQueryData<Document[]>(['documents'], (old) => old?.filter((d) => !gone.has(d.id)))
+      for (const id of deleted) {
+        qc.removeQueries({ queryKey: ['document', id] })
+      }
+      void qc.invalidateQueries({ queryKey: ['documents'], exact: true })
       void qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })

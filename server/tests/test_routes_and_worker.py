@@ -163,6 +163,84 @@ async def test_patch_clears_fields_with_null(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_delete_document_removes_row_and_storage(client: AsyncClient):
+    doc_id = uuid4()
+    row = _doc_row(id=doc_id)
+    conn = _fake_conn()
+    pool = _FakePool(conn)
+
+    with (
+        patch("routers.documents.get_pool", return_value=pool),
+        patch(
+            "routers.documents.documents_repo.delete_document",
+            new_callable=AsyncMock,
+            return_value=row,
+        ) as delete_row,
+        patch(
+            "routers.documents.storage_service.delete_object",
+            new_callable=AsyncMock,
+        ) as delete_storage,
+    ):
+        res = await client.delete(f"/api/documents/{doc_id}")
+
+    assert res.status_code == 204
+    delete_row.assert_awaited_once_with(conn, doc_id)
+    delete_storage.assert_awaited_once_with(
+        key=row["storage_path"],
+        bucket=row["storage_bucket"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_delete_document_not_found(client: AsyncClient):
+    doc_id = uuid4()
+    conn = _fake_conn()
+    pool = _FakePool(conn)
+
+    with (
+        patch("routers.documents.get_pool", return_value=pool),
+        patch(
+            "routers.documents.documents_repo.delete_document",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+        patch(
+            "routers.documents.storage_service.delete_object",
+            new_callable=AsyncMock,
+        ) as delete_storage,
+    ):
+        res = await client.delete(f"/api/documents/{doc_id}")
+
+    assert res.status_code == 404
+    delete_storage.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delete_document_succeeds_if_storage_cleanup_fails(client: AsyncClient):
+    doc_id = uuid4()
+    row = _doc_row(id=doc_id)
+    conn = _fake_conn()
+    pool = _FakePool(conn)
+
+    with (
+        patch("routers.documents.get_pool", return_value=pool),
+        patch(
+            "routers.documents.documents_repo.delete_document",
+            new_callable=AsyncMock,
+            return_value=row,
+        ),
+        patch(
+            "routers.documents.storage_service.delete_object",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("storage down"),
+        ),
+    ):
+        res = await client.delete(f"/api/documents/{doc_id}")
+
+    assert res.status_code == 204
+
+
+@pytest.mark.asyncio
 async def test_retry_only_on_error(client: AsyncClient):
     doc_id = uuid4()
     existing = _doc_row(id=doc_id, status="completed")

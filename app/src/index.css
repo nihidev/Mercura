@@ -133,6 +133,37 @@ button.linkish {
   min-height: 24rem;
 }
 
+.doc-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.doc-list-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.doc-check-col {
+  width: 2rem;
+  vertical-align: middle;
+}
+
+.doc-check-col input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+tbody tr.checked {
+  background: #eef4f1;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -184,6 +215,14 @@ tbody tr:hover {
   margin-bottom: 1rem;
 }
 
+.detail-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
 .detail-loading-hint {
   font-size: 0.8rem;
   margin: 0.15rem 0 0;
@@ -232,6 +271,16 @@ button.btn-secondary {
 
 button.btn-secondary:hover:not(:disabled) {
   background: var(--accent-soft);
+}
+
+button.btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+button.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 label {
